@@ -1,17 +1,18 @@
 --[[
     Google TV OS By @tiktoklucas._.01
-    Version 2.0.0
-    Client-side Google TV-inspired interface for Roblox.
+    Version 3.0.0
+    Xeno HTTP integrations for YouTube Data API and Spotify Web API.
 
     IMPORTANT:
-    Roblox ScreenGuis cannot run native Android apps or embed arbitrary websites.
-    App pages below are in-client interfaces. Video playback accepts Roblox-hosted
-    Video assets only; it does not stream YouTube/Netflix/other external services.
+    YouTube/Spotify metadata is real. Spotify playback controls an existing Spotify
+    Connect device, not Roblox audio. Roblox ScreenGuis cannot run native Android
+    apps, embed arbitrary websites, or decode the services streaming players.
 ]]
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
@@ -22,12 +23,89 @@ end
 
 local GUI_NAME = "GoogleTVOS_By_tiktoklucas"
 local TITLE = "Google TV OS By @tiktoklucas._.01"
-local VERSION = "2.0.0"
+local VERSION = "3.0.0"
 
 local env = _G
 pcall(function()
     if type(getgenv) == "function" then env = getgenv() end
 end)
+
+
+-- Xeno HTTP bridge (documented request() API; synchronous WinHTTP).
+local serviceConfig = type(env.GoogleTVOSConfig) == "table" and env.GoogleTVOSConfig or {}
+env.GoogleTVOSConfig = serviceConfig
+
+local function percentEncode(value)
+    return (tostring(value):gsub("([^%w%-_%.~])", function(char)
+        return string.format("%%%02X", string.byte(char))
+    end))
+end
+
+local function xenoHttp(options)
+    local requestFunction
+    pcall(function() requestFunction = request end)
+    if type(requestFunction) ~= "function" and type(env.request) == "function" then requestFunction = env.request end
+    if type(requestFunction) ~= "function" and type(env.syn) == "table" then
+        requestFunction = env.syn.request or env.syn.http_request
+    end
+    if type(requestFunction) ~= "function" then return nil, "A função HTTP request() do Xeno não está disponível." end
+    local ok, response = pcall(requestFunction, options)
+    if not ok then return nil, "Falha HTTP: " .. tostring(response) end
+    if type(response) ~= "table" then return nil, "Resposta HTTP inválida do Xeno." end
+    local code = tonumber(response.StatusCode) or 0
+    if response.Ok ~= true and (code < 200 or code >= 300) then
+        return nil, "HTTP " .. tostring(code) .. ": " .. tostring(response.StatusMessage or response.Body or "Erro")
+    end
+    return response.Body or "", nil, code
+end
+
+local function decodeJson(body)
+    local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+    if not ok then return nil, "A resposta do serviço não veio em JSON válido." end
+    return data
+end
+
+local function searchYouTube(query, apiKey)
+    local url = "https://youtube.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=8&q="
+        .. percentEncode(query) .. "&key=" .. percentEncode(apiKey)
+    local body, err = xenoHttp({Url=url, Method="GET", Headers={["Accept"]="application/json"}})
+    if not body then return nil, err end
+    local data, jsonErr = decodeJson(body)
+    if not data then return nil, jsonErr end
+    if data.error then return nil, tostring(data.error.message or "Erro na YouTube Data API.") end
+    return data.items or {}
+end
+
+local function searchSpotify(query, token)
+    local url = "https://api.spotify.com/v1/search?q=" .. percentEncode(query) .. "&type=track&limit=8"
+    local body, err = xenoHttp({
+        Url=url, Method="GET",
+        Headers={["Accept"]="application/json",["Authorization"]="Bearer "..token}
+    })
+    if not body then return nil, err end
+    local data, jsonErr = decodeJson(body)
+    if not data then return nil, jsonErr end
+    if data.error then
+        local detail = type(data.error)=="table" and data.error.message or tostring(data.error)
+        return nil, detail
+    end
+    return (data.tracks and data.tracks.items) or {}
+end
+
+local function playOnSpotifyConnect(uri, token)
+    local body = HttpService:JSONEncode({uris={uri}})
+    local _, err = xenoHttp({
+        Url="https://api.spotify.com/v1/me/player/play",
+        Method="PUT",
+        Headers={
+            ["Accept"]="application/json",
+            ["Content-Type"]="application/json",
+            ["Authorization"]="Bearer "..token
+        },
+        Body=body
+    })
+    return err == nil, err
+end
 
 local function getGuiParent()
     local ok, hui = pcall(function()
@@ -139,7 +217,6 @@ local apps = {
     {name="Google Play", icon="▶", color=Color3.fromRGB(60,160,218), description="Central de aplicativos", category="Sistema"},
     {name="Google Fotos", icon="✿", color=Color3.fromRGB(242,174,66), description="Fotos e memórias", category="Sistema"},
     {name="Configurações", icon="⚙", color=Color3.fromRGB(100,116,139), description="Preferências do sistema", category="Sistema"},
-    {name="Media Player", icon="▸", color=Color3.fromRGB(50,174,156), description="Vídeos hospedados no Roblox", category="Sistema"},
 }
 
 local featured = {
@@ -614,69 +691,6 @@ local function makeHero(parent)
     return hero
 end
 
-local function addVideoPlayer(parent)
-    local panel=make("Frame",{
-        Size=UDim2.new(1,0,0,390),
-        BackgroundColor3=Theme.card,
-        BorderSizePixel=0
-    },parent)
-    corner(panel,14)
-    local heading=text(panel,"PLAYER DE VÍDEO DO ROBLOX",11,Theme.text,Enum.Font.GothamBold)
-    heading.Position=UDim2.fromOffset(15,10)
-    heading.Size=UDim2.new(1,-30,0,22)
-
-    local video=make("VideoFrame",{
-        Position=UDim2.fromOffset(15,40),
-        Size=UDim2.new(1,-30,0,230),
-        BackgroundColor3=Color3.fromRGB(0,0,0),
-        BorderSizePixel=0,
-        Volume=0.5,
-        Looped=false
-    },panel)
-    corner(video,9)
-
-    local idBox=make("TextBox",{
-        Position=UDim2.fromOffset(15,283),
-        Size=UDim2.new(1,-155,0,34),
-        BackgroundColor3=Theme.bg,
-        BorderSizePixel=0,
-        Text="",
-        PlaceholderText="ID de um asset de vídeo do Roblox",
-        PlaceholderColor3=Theme.muted,
-        TextColor3=Theme.text,
-        TextSize=11,
-        Font=Enum.Font.Gotham,
-        ClearTextOnFocus=false
-    },panel)
-    corner(idBox,8)
-
-    local play=actionButton(panel,"Carregar e reproduzir",130,34,Theme.blue,function()
-        local id=idBox.Text:match("%d+")
-        if not id then
-            notify("Informe um ID numérico de vídeo do Roblox.")
-            return
-        end
-        pcall(function() video:Stop() end)
-        local ok=pcall(function()
-            video.Video="rbxassetid://"..id
-            video:Play()
-        end)
-        if ok then
-            activePlayer=video
-            notify("Solicitação de reprodução enviada ao Roblox.")
-        else
-            notify("Não foi possível carregar esse asset de vídeo.")
-        end
-    end)
-    play.Position=UDim2.new(1,-145,0,283)
-
-    local note=text(panel,"Este player aceita somente assets de vídeo compatíveis e autorizados no Roblox. Ele não reproduz URLs, vídeos do YouTube ou catálogos de streaming.",9,Theme.muted)
-    note.Position=UDim2.fromOffset(15,326)
-    note.Size=UDim2.new(1,-30,0,49)
-    note.TextYAlignment=Enum.TextYAlignment.Top
-    return panel
-end
-
 local function clearPage()
     for _,obj in ipairs(pageHolder:GetChildren()) do obj:Destroy() end
 end
@@ -805,9 +819,6 @@ renderPage=function(page)
         it.Position=UDim2.fromOffset(14,36)
         it.Size=UDim2.new(1,-28,0,58)
         it.TextYAlignment=Enum.TextYAlignment.Top
-    elseif page=="Media Player" then
-        sectionHeading(scroll,"Media Player","Reprodução dentro do cliente Roblox")
-        addVideoPlayer(scroll)
     elseif page=="Detalhes" and currentMedia then
         sectionHeading(scroll,currentMedia.title,currentMedia.subtitle)
         local panel=make("Frame",{Size=UDim2.new(1,0,0,165),BackgroundColor3=currentMedia.colors and currentMedia.colors[1] or Theme.card,BorderSizePixel=0},scroll)
@@ -819,7 +830,7 @@ renderPage=function(page)
         local sub=text(panel,currentMedia.subtitle or "Destaque",11,Color3.fromRGB(235,238,245))
         sub.Position=UDim2.fromOffset(21,72)
         sub.Size=UDim2.new(1,-42,0,22)
-        local msg=text(scroll,"Este cartão é uma demonstração visual da interface. Para reproduzir um vídeo, abra Media Player e informe um asset de vídeo autorizado do Roblox.",10,Theme.muted)
+        local msg=text(scroll,"Este cartão é uma demonstração visual de conteúdo dentro do sistema.",10,Theme.muted)
         msg.Size=UDim2.new(1,0,0,44)
     elseif string.sub(page,1,3)=="App" and currentApp then
         local app=currentApp
@@ -841,33 +852,182 @@ renderPage=function(page)
             renderPage("App:"..app.name)
         end)
         fav.Position=UDim2.new(1,-115,0,20)
-        local openPlayer=actionButton(head,"Abrir player",110,31,Theme.blue,function()
-            renderPage("Media Player")
-        end)
-        openPlayer.Position=UDim2.new(1,-125,0,65)
-
-        sectionHeading(scroll,"Explorar "..app.name,"Navegação interna demonstrativa")
-        local innerTabs=make("Frame",{Size=UDim2.new(1,0,0,38),BackgroundTransparency=1},scroll)
-        local tabNames=app.name=="YouTube" and {"Início","Shorts","Inscrições","Biblioteca"}
-            or app.name=="Spotify" and {"Início","Buscar","Sua biblioteca"}
-            or {"Destaques","Categorias","Minha lista"}
-        for i,tabName in ipairs(tabNames) do
-            local b=actionButton(innerTabs,tabName,math.max(78,#tabName*7),31,Theme.card2,function()
-                notify(tabName.." • "..app.name)
+        if app.name=="YouTube" then
+            sectionHeading(scroll,"Pesquisa real do YouTube","Resultados oficiais da YouTube Data API")
+            local credential=make("Frame",{Size=UDim2.new(1,0,0,78),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(credential,11)
+            local keyBox=make("TextBox",{
+                Position=UDim2.fromOffset(12,10),Size=UDim2.new(1,-112,0,31),
+                BackgroundColor3=Theme.bg,BorderSizePixel=0,Text=serviceConfig.youtubeApiKey or "",
+                PlaceholderText="YouTube Data API key",PlaceholderColor3=Theme.muted,
+                TextColor3=Theme.text,TextSize=10,Font=Enum.Font.Gotham,ClearTextOnFocus=false
+            },credential)
+            corner(keyBox,8)
+            local saveKey=actionButton(credential,"Salvar chave",88,31,Theme.card2,function()
+                local value=keyBox.Text:gsub("%s","")
+                serviceConfig.youtubeApiKey=value~="" and value or nil
+                notify(value~="" and "Chave guardada na memória do Xeno." or "Chave removida.")
             end)
-            b.Position=UDim2.fromOffset((i-1)*math.max(88,#tabName*7+10),2)
+            saveKey.Position=UDim2.new(1,-100,0,10)
+            local keyNote=text(credential,"A chave fica apenas em getgenv() nesta sessão. Restrinja-a à YouTube Data API.",9,Theme.muted)
+            keyNote.Position=UDim2.fromOffset(12,47)
+            keyNote.Size=UDim2.new(1,-24,0,20)
+
+            local searchCard=make("Frame",{Size=UDim2.new(1,0,0,52),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(searchCard,10)
+            local queryBox=make("TextBox",{
+                Position=UDim2.fromOffset(10,9),Size=UDim2.new(1,-115,0,34),
+                BackgroundColor3=Theme.bg,BorderSizePixel=0,Text="",
+                PlaceholderText="Pesquisar vídeos...",PlaceholderColor3=Theme.muted,
+                TextColor3=Theme.text,TextSize=11,Font=Enum.Font.Gotham,ClearTextOnFocus=false
+            },searchCard)
+            corner(queryBox,8)
+            local searchButton=actionButton(searchCard,"Pesquisar",92,34,Theme.blue,nil)
+            searchButton.Position=UDim2.new(1,-102,0,9)
+            local status=text(scroll,"Configure sua chave e pesquise para consultar resultados reais.",10,Theme.muted)
+            status.Size=UDim2.new(1,0,0,24)
+            local results=make("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1},scroll)
+            make("UIListLayout",{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder},results)
+
+            local function runSearch()
+                local key=keyBox.Text:gsub("%s","")
+                local query=queryBox.Text
+                if key=="" then status.Text="Informe sua chave da YouTube Data API."; return end
+                if query:gsub("%s","")=="" then status.Text="Digite o que deseja pesquisar."; return end
+                serviceConfig.youtubeApiKey=key
+                status.Text="Consultando YouTube..."
+                for _,child in ipairs(results:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+                local items,err=searchYouTube(query,key)
+                if not items then status.Text="Falha na pesquisa: "..tostring(err); return end
+                status.Text=tostring(#items).." resultado(s) recebido(s) do YouTube."
+                for _,item in ipairs(items) do
+                    local snippet=item.snippet or {}
+                    local videoId=item.id and item.id.videoId or ""
+                    local card=make("Frame",{Size=UDim2.new(1,0,0,72),BackgroundColor3=Theme.card,BorderSizePixel=0},results)
+                    corner(card,9)
+                    local title=text(card,snippet.title or "Vídeo sem título",11,Theme.text,Enum.Font.GothamSemibold)
+                    title.Position=UDim2.fromOffset(12,8)
+                    title.Size=UDim2.new(1,-24,0,25)
+                    title.TextTruncate=Enum.TextTruncate.AtEnd
+                    local channel=text(card,tostring(snippet.channelTitle or "Canal desconhecido").."  •  ID "..tostring(videoId),9,Theme.muted)
+                    channel.Position=UDim2.fromOffset(12,37)
+                    channel.Size=UDim2.new(1,-24,0,18)
+                    channel.TextTruncate=Enum.TextTruncate.AtEnd
+                    local desc=text(card,snippet.description or "",8,Theme.muted)
+                    desc.Position=UDim2.fromOffset(12,54)
+                    desc.Size=UDim2.new(1,-24,0,14)
+                    desc.TextTruncate=Enum.TextTruncate.AtEnd
+                end
+                if #items==0 then status.Text="O YouTube não retornou resultados." end
+            end
+            searchButton.Activated:Connect(runSearch)
+            queryBox.FocusLost:Connect(function(enterPressed) if enterPressed then runSearch() end end)
+            local notice=make("Frame",{Size=UDim2.new(1,0,0,58),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(notice,9)
+            local noticeText=text(notice,"A busca e os metadados são reais. A API do YouTube não fornece um player incorporável ao Roblox; esta tela não finge reproduzir vídeos.",9,Theme.muted)
+            noticeText.Position=UDim2.fromOffset(12,7)
+            noticeText.Size=UDim2.new(1,-24,1,-14)
+            noticeText.TextYAlignment=Enum.TextYAlignment.Center
+
+        elseif app.name=="Spotify" then
+            sectionHeading(scroll,"Spotify Connect","Busca real e controle de um dispositivo Spotify autorizado")
+            local credential=make("Frame",{Size=UDim2.new(1,0,0,80),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(credential,11)
+            local tokenBox=make("TextBox",{
+                Position=UDim2.fromOffset(12,10),Size=UDim2.new(1,-112,0,31),
+                BackgroundColor3=Theme.bg,BorderSizePixel=0,Text=serviceConfig.spotifyAccessToken or "",
+                PlaceholderText="Spotify OAuth access token",PlaceholderColor3=Theme.muted,
+                TextColor3=Theme.text,TextSize=10,Font=Enum.Font.Gotham,ClearTextOnFocus=false
+            },credential)
+            corner(tokenBox,8)
+            local saveToken=actionButton(credential,"Salvar token",88,31,Theme.card2,function()
+                local value=tokenBox.Text:gsub("%s","")
+                serviceConfig.spotifyAccessToken=value~="" and value or nil
+                notify(value~="" and "Token guardado apenas na memória do Xeno." or "Token removido.")
+            end)
+            saveToken.Position=UDim2.new(1,-100,0,10)
+            local tokenNote=text(credential,"Use access token OAuth com user-modify-playback-state. Nunca cole seu client secret.",9,Theme.muted)
+            tokenNote.Position=UDim2.fromOffset(12,47)
+            tokenNote.Size=UDim2.new(1,-24,0,25)
+
+            local searchCard=make("Frame",{Size=UDim2.new(1,0,0,52),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(searchCard,10)
+            local queryBox=make("TextBox",{
+                Position=UDim2.fromOffset(10,9),Size=UDim2.new(1,-115,0,34),
+                BackgroundColor3=Theme.bg,BorderSizePixel=0,Text="",
+                PlaceholderText="Pesquisar músicas e artistas...",PlaceholderColor3=Theme.muted,
+                TextColor3=Theme.text,TextSize=11,Font=Enum.Font.Gotham,ClearTextOnFocus=false
+            },searchCard)
+            corner(queryBox,8)
+            local searchButton=actionButton(searchCard,"Pesquisar",92,34,Theme.blue,nil)
+            searchButton.Position=UDim2.new(1,-102,0,9)
+            local status=text(scroll,"Cole seu access token OAuth e pesquise no catálogo Spotify.",10,Theme.muted)
+            status.Size=UDim2.new(1,0,0,24)
+            local results=make("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1},scroll)
+            make("UIListLayout",{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder},results)
+
+            local function runSearch()
+                local token=tokenBox.Text:gsub("%s","")
+                local query=queryBox.Text
+                if token=="" then status.Text="Informe seu access token OAuth do Spotify."; return end
+                if query:gsub("%s","")=="" then status.Text="Digite o nome de uma música ou artista."; return end
+                serviceConfig.spotifyAccessToken=token
+                status.Text="Consultando catálogo do Spotify..."
+                for _,child in ipairs(results:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+                local tracks,err=searchSpotify(query,token)
+                if not tracks then status.Text="Falha na pesquisa: "..tostring(err); return end
+                status.Text=tostring(#tracks).." faixa(s) encontrada(s) no Spotify."
+                for _,track in ipairs(tracks) do
+                    local artists={}
+                    for _,artist in ipairs(track.artists or {}) do table.insert(artists,artist.name or "") end
+                    local card=make("Frame",{Size=UDim2.new(1,0,0,66),BackgroundColor3=Theme.card,BorderSizePixel=0},results)
+                    corner(card,9)
+                    local title=text(card,track.name or "Faixa sem título",11,Theme.text,Enum.Font.GothamSemibold)
+                    title.Position=UDim2.fromOffset(12,7)
+                    title.Size=UDim2.new(1,-164,0,23)
+                    title.TextTruncate=Enum.TextTruncate.AtEnd
+                    local meta=text(card,table.concat(artists,", ").."  •  "..tostring(track.album and track.album.name or ""),9,Theme.muted)
+                    meta.Position=UDim2.fromOffset(12,33)
+                    meta.Size=UDim2.new(1,-164,0,20)
+                    meta.TextTruncate=Enum.TextTruncate.AtEnd
+                    local play=actionButton(card,"Tocar no Spotify",126,30,Theme.green,function()
+                        local ok,playError=playOnSpotifyConnect(track.uri,token)
+                        if ok then
+                            status.Text="Comando enviado ao Spotify Connect. O áudio toca no dispositivo Spotify ativo, não dentro do Roblox."
+                        else
+                            status.Text="Falha ao iniciar: "..tostring(playError)..". Verifique Premium, escopo e dispositivo ativo."
+                        end
+                    end)
+                    play.Position=UDim2.new(1,-138,0,18)
+                end
+                if #tracks==0 then status.Text="O Spotify não retornou faixas." end
+            end
+            searchButton.Activated:Connect(runSearch)
+            queryBox.FocusLost:Connect(function(enterPressed) if enterPressed then runSearch() end end)
+            local notice=make("Frame",{Size=UDim2.new(1,0,0,62),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(notice,9)
+            local noticeText=text(notice,"A pesquisa usa a Web API oficial. A reprodução controla um dispositivo Spotify Connect; o Roblox não recebe nem renderiza o áudio.",9,Theme.muted)
+            noticeText.Position=UDim2.fromOffset(12,7)
+            noticeText.Size=UDim2.new(1,-24,1,-14)
+            noticeText.TextYAlignment=Enum.TextYAlignment.Center
+
+        elseif app.name=="Netflix" then
+            sectionHeading(scroll,"Netflix","Reprodução oficial não disponibilizada para incorporação")
+            local limitation=make("Frame",{Size=UDim2.new(1,0,0,100),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(limitation,10)
+            local limitationText=text(limitation,"A Netflix não oferece uma API pública de reprodução para incorporar o catálogo e o player ao Roblox. Não vou mostrar catálogo inventado nem fingir que o streaming funciona.",10,Theme.muted)
+            limitationText.Position=UDim2.fromOffset(14,10)
+            limitationText.Size=UDim2.new(1,-28,1,-20)
+            limitationText.TextYAlignment=Enum.TextYAlignment.Center
+        else
+            sectionHeading(scroll,"Integração","Este aplicativo ainda não possui uma API oficial integrada.")
+            local info=make("Frame",{Size=UDim2.new(1,0,0,82),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+            corner(info,10)
+            local infoText=text(info,"Nenhum login, catálogo ou reprodução será simulado como se fosse um serviço real.",10,Theme.muted)
+            infoText.Position=UDim2.fromOffset(14,10)
+            infoText.Size=UDim2.new(1,-28,1,-20)
+            infoText.TextYAlignment=Enum.TextYAlignment.Center
         end
-        sectionHeading(scroll,"Destaques","Exemplos locais; não são o catálogo oficial do serviço")
-        horizontalMediaRow(scroll,featured,function(item)
-            currentMedia=item
-            renderPage("Detalhes")
-        end,174)
-        local disclaimer=make("Frame",{Size=UDim2.new(1,0,0,67),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
-        corner(disclaimer,10)
-        local dt=text(disclaimer,"Esta tela permanece dentro do Roblox. O serviço oficial, login, catálogo e streaming externo não são carregados por esta interface.",9,Theme.muted)
-        dt.Position=UDim2.fromOffset(13,8)
-        dt.Size=UDim2.new(1,-26,1,-16)
-        dt.TextYAlignment=Enum.TextYAlignment.Center
     end
 end
 
