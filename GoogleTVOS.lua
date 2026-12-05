@@ -136,6 +136,8 @@ local function button(parentObject, text, size, background, callback)
     return b
 end
 
+local screen
+
 local function notify(message)
     local toast = create("Frame", {
         AnchorPoint = Vector2.new(1, 1),
@@ -228,7 +230,7 @@ local accent = C.blue
 local maximized = false
 local previousSize, previousPosition
 
-local screen = create("ScreenGui", {
+screen = create("ScreenGui", {
     Name = GUI_NAME,
     ResetOnSpawn = false,
     IgnoreGuiInset = true,
