@@ -1,871 +1,932 @@
 --[[
     Google TV OS By @tiktoklucas._.01
-    Roblox client-side desktop-style TV interface.
-    External services open in the device browser when supported by the executor.
-    This does not install Android apps or run native Google TV software.
+    Version 2.0.0
+    Client-side Google TV-inspired interface for Roblox.
+
+    IMPORTANT:
+    Roblox ScreenGuis cannot run native Android apps or embed arbitrary websites.
+    App pages below are in-client interfaces. Video playback accepts Roblox-hosted
+    Video assets only; it does not stream YouTube/Netflix/other external services.
 ]]
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 if not player then
-    warn("[Google TV OS] LocalPlayer is unavailable.")
+    warn("[Google TV OS] LocalPlayer unavailable.")
     return
 end
 
 local GUI_NAME = "GoogleTVOS_By_tiktoklucas"
 local TITLE = "Google TV OS By @tiktoklucas._.01"
-local VERSION = "1.0.0"
+local VERSION = "2.0.0"
 
-local ENV = _G
+local env = _G
 pcall(function()
-    if type(getgenv) == "function" then
-        ENV = getgenv()
-    end
+    if type(getgenv) == "function" then env = getgenv() end
 end)
 
-local function getParent()
+local function getGuiParent()
     local ok, hui = pcall(function()
-        if type(gethui) == "function" then
-            return gethui()
-        end
+        if type(gethui) == "function" then return gethui() end
     end)
-    if ok and hui then
-        return hui
-    end
-    local okCore, core = pcall(function()
-        return CoreGui
-    end)
-    if okCore and core then
-        return core
-    end
+    if ok and hui then return hui end
+    local ok2, core = pcall(function() return CoreGui end)
+    if ok2 and core then return core end
     return player:WaitForChild("PlayerGui")
 end
 
-local parent = getParent()
+local guiParent = getGuiParent()
 pcall(function()
-    local old = parent:FindFirstChild(GUI_NAME)
+    local old = guiParent:FindFirstChild(GUI_NAME)
     if old then old:Destroy() end
 end)
 
-local C = {
-    bg = Color3.fromRGB(12, 15, 25),
-    panel = Color3.fromRGB(20, 25, 39),
-    panel2 = Color3.fromRGB(27, 34, 51),
-    panel3 = Color3.fromRGB(35, 43, 62),
-    text = Color3.fromRGB(245, 247, 255),
-    muted = Color3.fromRGB(159, 170, 193),
-    blue = Color3.fromRGB(73, 139, 255),
-    cyan = Color3.fromRGB(69, 206, 220),
-    purple = Color3.fromRGB(145, 111, 255),
-    green = Color3.fromRGB(76, 201, 139),
-    red = Color3.fromRGB(242, 92, 106),
-    yellow = Color3.fromRGB(255, 194, 76),
+local Theme = {
+    bg = Color3.fromRGB(13, 15, 20),
+    top = Color3.fromRGB(19, 22, 29),
+    rail = Color3.fromRGB(16, 19, 25),
+    card = Color3.fromRGB(27, 31, 40),
+    card2 = Color3.fromRGB(35, 40, 51),
+    text = Color3.fromRGB(245, 246, 250),
+    muted = Color3.fromRGB(157, 164, 178),
+    blue = Color3.fromRGB(66, 133, 244),
+    red = Color3.fromRGB(232, 58, 68),
+    green = Color3.fromRGB(49, 190, 129),
+    purple = Color3.fromRGB(145, 105, 242),
+    cyan = Color3.fromRGB(53, 185, 211),
+    gold = Color3.fromRGB(232, 176, 75),
 }
 
-local function create(className, props, parentObject)
-    local object = Instance.new(className)
-    for key, value in pairs(props or {}) do
-        pcall(function() object[key] = value end)
+local function make(className, props, parent)
+    local obj = Instance.new(className)
+    for k, v in pairs(props or {}) do
+        pcall(function() obj[k] = v end)
     end
-    object.Parent = parentObject
-    return object
+    obj.Parent = parent
+    return obj
 end
 
-local function addCorner(object, radius)
-    create("UICorner", {CornerRadius = UDim.new(0, radius or 12)}, object)
+local function corner(obj, px)
+    make("UICorner", {CornerRadius = UDim.new(0, px or 12)}, obj)
 end
 
-local function addStroke(object, color, transparency, thickness)
-    return create("UIStroke", {
-        Color = color or C.panel3,
-        Transparency = transparency or 0,
+local function stroke(obj, color, transparency, thickness)
+    return make("UIStroke", {
+        Color = color or Color3.new(1,1,1),
+        Transparency = transparency == nil and 0.9 or transparency,
         Thickness = thickness or 1
-    }, object)
+    }, obj)
 end
 
-local function addGradient(object, first, second, rotation)
-    return create("UIGradient", {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, first),
-            ColorSequenceKeypoint.new(1, second)
-        }),
+local function gradient(obj, c1, c2, rotation)
+    make("UIGradient", {
+        Color = ColorSequence.new(c1, c2),
         Rotation = rotation or 0
-    }, object)
+    }, obj)
 end
 
-local function label(parentObject, text, size, color, font)
-    return create("TextLabel", {
+local function text(parent, value, size, color, font)
+    return make("TextLabel", {
         BackgroundTransparency = 1,
-        Text = text or "",
-        TextSize = size or 14,
-        TextColor3 = color or C.text,
+        Text = value or "",
+        TextSize = size or 13,
+        TextColor3 = color or Theme.text,
         Font = font or Enum.Font.Gotham,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
         TextWrapped = true
-    }, parentObject)
+    }, parent)
 end
 
-local function button(parentObject, text, size, background, callback)
-    local b = create("TextButton", {
+local function actionButton(parent, value, width, height, bg, callback)
+    local b = make("TextButton", {
         AutoButtonColor = false,
-        Text = text,
-        TextSize = 13,
+        Text = value,
+        TextSize = 12,
         Font = Enum.Font.GothamSemibold,
-        TextColor3 = C.text,
-        BackgroundColor3 = background or C.panel2,
-        Size = size or UDim2.fromOffset(120, 36),
-        BorderSizePixel = 0
-    }, parentObject)
-    addCorner(b, 10)
-    local s = addStroke(b, Color3.fromRGB(255,255,255), 0.91, 1)
+        TextColor3 = Theme.text,
+        BackgroundColor3 = bg or Theme.card2,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(width or 120, height or 34)
+    }, parent)
+    corner(b, 9)
+    local line = stroke(b, Color3.new(1,1,1), 0.93, 1)
     b.MouseEnter:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = C.panel3}):Play()
-        s.Transparency = 0.72
+        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Theme.card2}):Play()
+        line.Transparency = 0.78
     end)
     b.MouseLeave:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = background or C.panel2}):Play()
-        s.Transparency = 0.91
+        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = bg or Theme.card2}):Play()
+        line.Transparency = 0.93
     end)
     if callback then b.Activated:Connect(callback) end
     return b
 end
 
-local screen
-
-local function notify(message)
-    local toast = create("Frame", {
-        AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -22, 1, -22),
-        Size = UDim2.fromOffset(300, 58),
-        BackgroundColor3 = C.panel2,
-        BorderSizePixel = 0,
-        ZIndex = 100
-    }, screen)
-    addCorner(toast, 13)
-    addStroke(toast, C.blue, 0.35, 1)
-    local t = label(toast, message, 13, C.text, Enum.Font.GothamMedium)
-    t.Position = UDim2.fromOffset(15, 5)
-    t.Size = UDim2.new(1, -30, 1, -10)
-    t.ZIndex = 101
-    TweenService:Create(toast, TweenInfo.new(0.2), {Position = UDim2.new(1, -22, 1, -22)}):Play()
-    task.delay(2.6, function()
-        if toast and toast.Parent then
-            TweenService:Create(toast, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
-            task.wait(0.22)
-            if toast then toast:Destroy() end
-        end
-    end)
-end
-
-local function openExternal(url)
-    local openers = {}
-    pcall(function()
-        if type(ENV.openurl) == "function" then table.insert(openers, ENV.openurl) end
-        if type(ENV.open_url) == "function" then table.insert(openers, ENV.open_url) end
-        if type(ENV.openUrl) == "function" then table.insert(openers, ENV.openUrl) end
-        if type(ENV.syn) == "table" and type(ENV.syn.open_url) == "function" then
-            table.insert(openers, ENV.syn.open_url)
-        end
-    end)
-
-    for _, opener in ipairs(openers) do
-        local ok = pcall(opener, url)
-        if ok then
-            notify("Abrindo no navegador externo...")
-            return true
-        end
-    end
-
-    local browserOk = pcall(function()
-        GuiService:OpenBrowserWindow(url)
-    end)
-    if browserOk then
-        notify("Solicitação enviada ao navegador.")
-        return true
-    end
-
-    local copied = false
-    pcall(function()
-        if type(ENV.setclipboard) == "function" then
-            ENV.setclipboard(url)
-            copied = true
-        elseif type(setclipboard) == "function" then
-            setclipboard(url)
-            copied = true
-        end
-    end)
-    if copied then
-        notify("Este executor não abriu o navegador. Link copiado!")
-    else
-        notify("Não foi possível abrir o navegador neste executor.")
-    end
-    return false
-end
-
 local apps = {
-    {name="YouTube", short="YT", icon="▶", color=Color3.fromRGB(245,65,75), desc="Vídeos, canais e transmissões", url="https://www.youtube.com/"},
-    {name="Netflix", short="N", icon="N", color=Color3.fromRGB(220,35,50), desc="Filmes e séries", url="https://www.netflix.com/"},
-    {name="Prime Video", short="P", icon="▶", color=Color3.fromRGB(36,153,219), desc="Filmes, séries e originais", url="https://www.primevideo.com/"},
-    {name="Disney+", short="D+", icon="✦", color=Color3.fromRGB(64,91,201), desc="Histórias Disney, Pixar, Marvel e mais", url="https://www.disneyplus.com/"},
-    {name="Spotify", short="S", icon="≋", color=Color3.fromRGB(30,184,105), desc="Música e podcasts", url="https://open.spotify.com/"},
-    {name="Google Play", short="▶", icon="▶", color=Color3.fromRGB(57,157,219), desc="Explore jogos e aplicativos na Play Store", url="https://play.google.com/store"},
-    {name="Google", short="G", icon="G", color=Color3.fromRGB(75,139,255), desc="Pesquisa na web", url="https://www.google.com/"},
-    {name="Google Fotos", short="F", icon="✿", color=Color3.fromRGB(245,174,67), desc="Fotos e vídeos na sua conta", url="https://photos.google.com/"},
-    {name="Twitch", short="T", icon="▣", color=Color3.fromRGB(145,85,232), desc="Lives e comunidades", url="https://www.twitch.tv/"},
-    {name="Max", short="M", icon="M", color=Color3.fromRGB(89,83,190), desc="Entretenimento e séries", url="https://www.max.com/"},
-    {name="Crunchyroll", short="C", icon="◉", color=Color3.fromRGB(238,126,36), desc="Anime e simulcasts", url="https://www.crunchyroll.com/"},
-    {name="Apple TV", short="TV", icon="", color=Color3.fromRGB(73,79,94), desc="Apple TV na web", url="https://tv.apple.com/"},
+    {name="YouTube", icon="▶", color=Color3.fromRGB(244,52,62), description="Vídeos e canais", category="Vídeos"},
+    {name="Netflix", icon="N", color=Color3.fromRGB(215,27,43), description="Filmes e séries", category="Streaming"},
+    {name="Prime Video", icon="▶", color=Color3.fromRGB(35,151,218), description="Filmes e originais", category="Streaming"},
+    {name="Disney+", icon="✦", color=Color3.fromRGB(61,82,191), description="Disney, Pixar e mais", category="Streaming"},
+    {name="Spotify", icon="≋", color=Color3.fromRGB(28,184,105), description="Música e podcasts", category="Música"},
+    {name="Max", icon="M", color=Color3.fromRGB(91,81,185), description="Filmes e séries", category="Streaming"},
+    {name="Twitch", icon="▣", color=Color3.fromRGB(145,84,230), description="Lives e comunidades", category="Vídeos"},
+    {name="Crunchyroll", icon="◉", color=Color3.fromRGB(235,125,34), description="Anime", category="Streaming"},
+    {name="Google Play", icon="▶", color=Color3.fromRGB(60,160,218), description="Central de aplicativos", category="Sistema"},
+    {name="Google Fotos", icon="✿", color=Color3.fromRGB(242,174,66), description="Fotos e memórias", category="Sistema"},
+    {name="Configurações", icon="⚙", color=Color3.fromRGB(100,116,139), description="Preferências do sistema", category="Sistema"},
+    {name="Media Player", icon="▸", color=Color3.fromRGB(50,174,156), description="Vídeos hospedados no Roblox", category="Sistema"},
 }
 
-local history = {}
-local activeApp = nil
-local currentPage = "Início"
-local accent = C.blue
-local maximized = false
-local previousSize, previousPosition
+local featured = {
+    {title="Além do Horizonte", subtitle="Filme • Aventura", colors={Color3.fromRGB(35,92,133),Color3.fromRGB(20,32,65)}},
+    {title="Planeta Azul", subtitle="Documentário • Natureza", colors={Color3.fromRGB(22,130,145),Color3.fromRGB(13,52,82)}},
+    {title="Entre Estrelas", subtitle="Série • Ficção", colors={Color3.fromRGB(93,66,153),Color3.fromRGB(27,27,66)}},
+    {title="Cidade Invisível", subtitle="Série • Mistério", colors={Color3.fromRGB(148,80,74),Color3.fromRGB(48,35,53)}},
+    {title="Próxima Parada", subtitle="Filme • Comédia", colors={Color3.fromRGB(190,131,55),Color3.fromRGB(89,52,34)}},
+    {title="O Grande Jogo", subtitle="Esporte • Destaque", colors={Color3.fromRGB(39,123,90),Color3.fromRGB(16,54,47)}},
+}
 
-screen = create("ScreenGui", {
+local recent = {}
+local favorites = {}
+local currentTab = "Para você"
+local currentApp = nil
+local currentMedia = nil
+local activePlayer = nil
+local windowMaximized = false
+local restoredSize, restoredPosition
+
+local screen = make("ScreenGui", {
     Name = GUI_NAME,
     ResetOnSpawn = false,
     IgnoreGuiInset = true,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     DisplayOrder = 999999
-}, parent)
+}, guiParent)
 
-local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-local initialW = math.clamp(math.floor(viewport.X * 0.78), 650, 1040)
-local initialH = math.clamp(math.floor(viewport.Y * 0.78), 430, 700)
+local camera = workspace.CurrentCamera
+local vp = camera and camera.ViewportSize or Vector2.new(1280,720)
+local startW = math.clamp(math.floor(vp.X * 0.84), 720, 1180)
+local startH = math.clamp(math.floor(vp.Y * 0.84), 480, 760)
 
-local window = create("Frame", {
-    Name = "Window",
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(initialW, initialH),
-    BackgroundColor3 = C.bg,
+local window = make("Frame", {
+    Name = "GoogleTVWindow",
+    AnchorPoint = Vector2.new(0.5,0.5),
+    Position = UDim2.fromScale(0.5,0.5),
+    Size = UDim2.fromOffset(startW,startH),
+    BackgroundColor3 = Theme.bg,
     BorderSizePixel = 0,
     ClipsDescendants = true
 }, screen)
-addCorner(window, 18)
-addStroke(window, Color3.fromRGB(105,132,190), 0.48, 1.2)
+corner(window, 17)
+stroke(window, Color3.fromRGB(93,109,139), 0.52, 1)
 
-local topbar = create("Frame", {
-    Name = "TitleBar",
-    Size = UDim2.new(1, 0, 0, 54),
-    BackgroundColor3 = Color3.fromRGB(17, 22, 35),
+local titleBar = make("Frame", {
+    Name = "WindowTitleBar",
+    Size = UDim2.new(1,0,0,43),
+    BackgroundColor3 = Theme.top,
     BorderSizePixel = 0
 }, window)
 
-local logo = create("Frame", {
-    Position = UDim2.fromOffset(15, 10),
-    Size = UDim2.fromOffset(34, 34),
+-- Google TV-inspired multi-colour play mark.
+local logo = make("Frame", {
+    Position = UDim2.fromOffset(12,7),
+    Size = UDim2.fromOffset(29,29),
     BackgroundColor3 = Color3.fromRGB(255,255,255),
     BorderSizePixel = 0
-}, topbar)
-addCorner(logo, 11)
-addGradient(logo, Color3.fromRGB(66,133,244), Color3.fromRGB(52,211,153), 35)
-local logoG = label(logo, "G", 23, Color3.new(1,1,1), Enum.Font.GothamBold)
-logoG.Size = UDim2.fromScale(1,1)
-logoG.TextXAlignment = Enum.TextXAlignment.Center
-local logoPlay = label(logo, "▶", 8, Color3.new(1,1,1), Enum.Font.GothamBold)
-logoPlay.AnchorPoint = Vector2.new(1,1)
-logoPlay.Position = UDim2.new(1,-3,1,-3)
-logoPlay.Size = UDim2.fromOffset(11,11)
-logoPlay.TextXAlignment = Enum.TextXAlignment.Center
+}, titleBar)
+corner(logo, 9)
+gradient(logo, Color3.fromRGB(66,133,244), Color3.fromRGB(52,190,151), 40)
+local logoGlyph = text(logo, "G", 19, Color3.new(1,1,1), Enum.Font.GothamBold)
+logoGlyph.Size = UDim2.fromScale(1,1)
+logoGlyph.TextXAlignment = Enum.TextXAlignment.Center
+local titleText = text(titleBar, TITLE, 12, Theme.text, Enum.Font.GothamBold)
+titleText.Position = UDim2.fromOffset(50,0)
+titleText.Size = UDim2.new(1,-210,1,0)
+titleText.TextTruncate = Enum.TextTruncate.AtEnd
 
-local titleLabel = label(topbar, TITLE, 14, C.text, Enum.Font.GothamBold)
-titleLabel.Position = UDim2.fromOffset(59, 0)
-titleLabel.Size = UDim2.new(1, -230, 1, 0)
-titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
-local controlArea = create("Frame", {
+local controls = make("Frame", {
     AnchorPoint = Vector2.new(1,0),
-    Position = UDim2.new(1,-10,0,0),
-    Size = UDim2.fromOffset(150,54),
+    Position = UDim2.new(1,-8,0,0),
+    Size = UDim2.fromOffset(144,43),
     BackgroundTransparency = 1
-}, topbar)
+}, titleBar)
 
-local minimizeButton = button(controlArea, "—", UDim2.fromOffset(38,32), C.panel2, function()
-    window.Visible = false
-    local bubble = create("TextButton", {
-        Name = "RestoreBubble",
-        Text = "G",
-        TextSize = 20,
-        Font = Enum.Font.GothamBold,
-        TextColor3 = C.text,
-        BackgroundColor3 = C.blue,
-        Size = UDim2.fromOffset(54,54),
-        Position = UDim2.new(0,20,1,-74),
+local function tinyControl(symbol, x, bg, callback)
+    local b = make("TextButton", {
+        Position = UDim2.fromOffset(x,7),
+        Size = UDim2.fromOffset(39,29),
+        BackgroundColor3 = bg,
         BorderSizePixel = 0,
-        ZIndex = 200
-    }, screen)
-    addCorner(bubble, 18)
-    addStroke(bubble, Color3.fromRGB(255,255,255), 0.55, 1)
+        Text = symbol,
+        TextColor3 = Theme.text,
+        TextSize = symbol == "×" and 19 or 14,
+        Font = Enum.Font.GothamSemibold,
+        AutoButtonColor = false
+    }, controls)
+    corner(b, 8)
+    b.Activated:Connect(callback)
+    return b
+end
+
+local restoreButton
+local minimizeButton = tinyControl("—",0,Theme.card,function()
+    window.Visible = false
+    local bubble = make("TextButton", {
+        Name = "RestoreBubble",
+        Position = UDim2.new(0,18,1,-75),
+        Size = UDim2.fromOffset(52,52),
+        BackgroundColor3 = Theme.blue,
+        BorderSizePixel = 0,
+        Text = "G",
+        TextColor3 = Color3.new(1,1,1),
+        TextSize = 22,
+        Font = Enum.Font.GothamBold,
+        ZIndex = 500
+    },screen)
+    corner(bubble,17)
+    stroke(bubble,Color3.new(1,1,1),0.6,1)
     bubble.Activated:Connect(function()
         window.Visible = true
         bubble:Destroy()
-        TweenService:Create(window, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Size = maximized and UDim2.fromScale(1,1) or (previousSize or UDim2.fromOffset(initialW,initialH))
-        }):Play()
+        local goalSize = windowMaximized and UDim2.fromScale(1,1) or (restoredSize or UDim2.fromOffset(startW,startH))
+        TweenService:Create(window,TweenInfo.new(0.2,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{Size=goalSize}):Play()
     end)
 end)
-minimizeButton.Position = UDim2.fromOffset(0,11)
 
-local maximizeButton = button(controlArea, "□", UDim2.fromOffset(38,32), C.panel2, function()
-    if not maximized then
-        previousSize = window.Size
-        previousPosition = window.Position
-        maximized = true
+restoreButton = tinyControl("□",48,Theme.card,function()
+    if not windowMaximized then
+        restoredSize = window.Size
+        restoredPosition = window.Position
+        windowMaximized = true
         window.AnchorPoint = Vector2.new(0,0)
-        TweenService:Create(window, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Position = UDim2.fromScale(0,0),
-            Size = UDim2.fromScale(1,1)
+        TweenService:Create(window,TweenInfo.new(0.22,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{
+            Position=UDim2.fromScale(0,0),Size=UDim2.fromScale(1,1)
         }):Play()
-        maximizeButton.Text = "❐"
+        restoreButton.Text = "❐"
     else
-        maximized = false
+        windowMaximized = false
         window.AnchorPoint = Vector2.new(0.5,0.5)
-        TweenService:Create(window, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Position = previousPosition or UDim2.fromScale(0.5,0.5),
-            Size = previousSize or UDim2.fromOffset(initialW,initialH)
+        TweenService:Create(window,TweenInfo.new(0.22,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{
+            Position=restoredPosition or UDim2.fromScale(0.5,0.5),
+            Size=restoredSize or UDim2.fromOffset(startW,startH)
         }):Play()
-        maximizeButton.Text = "□"
+        restoreButton.Text = "□"
     end
 end)
-maximizeButton.Position = UDim2.fromOffset(43,11)
 
-local closeButton = button(controlArea, "×", UDim2.fromOffset(38,32), Color3.fromRGB(115,40,54), function()
+tinyControl("×",96,Color3.fromRGB(126,43,55),function()
+    if activePlayer then pcall(function() activePlayer:Stop() end) end
     screen:Destroy()
 end)
-closeButton.Position = UDim2.fromOffset(86,11)
-closeButton.TextSize = 20
 
-local body = create("Frame", {
-    Position = UDim2.fromOffset(0,54),
-    Size = UDim2.new(1,0,1,-54),
-    BackgroundTransparency = 1
-}, window)
+local body = make("Frame", {
+    Position=UDim2.fromOffset(0,43),
+    Size=UDim2.new(1,0,1,-43),
+    BackgroundTransparency=1
+},window)
 
-local sidebar = create("Frame", {
-    Size = UDim2.new(0,174,1,0),
-    BackgroundColor3 = Color3.fromRGB(16,21,33),
-    BorderSizePixel = 0
-}, body)
+local rail = make("Frame", {
+    Size=UDim2.new(0,64,1,0),
+    BackgroundColor3=Theme.rail,
+    BorderSizePixel=0
+},body)
 
-local sideBrand = label(sidebar, "GOOGLE TV", 11, C.muted, Enum.Font.GothamBold)
-sideBrand.Position = UDim2.fromOffset(19,18)
-sideBrand.Size = UDim2.new(1,-35,0,22)
+local railLogo = make("Frame", {
+    Position=UDim2.new(0.5,-17,0,15),
+    Size=UDim2.fromOffset(34,34),
+    BackgroundColor3=Theme.blue,
+    BorderSizePixel=0
+},rail)
+corner(railLogo,11)
+gradient(railLogo,Color3.fromRGB(66,133,244),Color3.fromRGB(43,190,157),40)
+local railG=text(railLogo,"G",22,Color3.new(1,1,1),Enum.Font.GothamBold)
+railG.Size=UDim2.fromScale(1,1)
+railG.TextXAlignment=Enum.TextXAlignment.Center
 
-local navHolder = create("Frame", {
-    Position = UDim2.fromOffset(10,54),
-    Size = UDim2.new(1,-20,1,-116),
-    BackgroundTransparency = 1
-}, sidebar)
-create("UIListLayout", {
-    Padding = UDim.new(0,7),
-    SortOrder = Enum.SortOrder.LayoutOrder
-}, navHolder)
-
-local sideBottom = label(sidebar, "v" .. VERSION .. "  •  By @tiktoklucas._.01", 9, C.muted)
-sideBottom.Position = UDim2.new(0,16,1,-44)
-sideBottom.Size = UDim2.new(1,-25,0,25)
-
-local contentArea = create("Frame", {
-    Position = UDim2.new(0,174,0,0),
-    Size = UDim2.new(1,-174,1,0),
-    BackgroundColor3 = C.bg,
-    BorderSizePixel = 0
-}, body)
-
-local topContent = create("Frame", {
-    Size = UDim2.new(1,0,0,58),
-    BackgroundTransparency = 1
-}, contentArea)
-
-local pageTitle = label(topContent, "Início", 20, C.text, Enum.Font.GothamBold)
-pageTitle.Position = UDim2.fromOffset(22,7)
-pageTitle.Size = UDim2.new(0.45,0,0,27)
-
-local pageSubtitle = label(topContent, "Seu entretenimento em um só lugar", 10, C.muted)
-pageSubtitle.Position = UDim2.fromOffset(23,33)
-pageSubtitle.Size = UDim2.new(0.52,0,0,18)
-
-local searchBox = create("TextBox", {
-    PlaceholderText = "Pesquisar...",
-    Text = "",
-    ClearTextOnFocus = false,
-    TextSize = 11,
-    Font = Enum.Font.Gotham,
-    TextColor3 = C.text,
-    PlaceholderColor3 = C.muted,
-    BackgroundColor3 = C.panel,
-    BorderSizePixel = 0,
-    Size = UDim2.fromOffset(150,32),
-    Position = UDim2.new(1,-194,0,13)
-}, topContent)
-addCorner(searchBox, 10)
-addStroke(searchBox, C.panel3, 0.3, 1)
-
-local searchButton = button(topContent, "⌕", UDim2.fromOffset(32,32), C.panel2, function()
-    local query = searchBox.Text
-    if query and query:gsub("%s","") ~= "" then
-        openExternal("https://www.google.com/search?q=" .. query:gsub(" ","+"))
-    else
-        notify("Digite algo para pesquisar.")
-    end
-end)
-searchButton.Position = UDim2.new(1,-37,0,13)
-searchButton.TextSize = 21
-
-searchBox.FocusLost:Connect(function(enterPressed)
-    if enterPressed then
-        searchButton:Activate()
-    end
-end)
-
-local pageHolder = create("Frame", {
-    Position = UDim2.fromOffset(0,58),
-    Size = UDim2.new(1,0,1,-58),
-    BackgroundTransparency = 1,
-    ClipsDescendants = true
-}, contentArea)
-
-local navButtons = {}
+local railItems = {
+    {name="Para você",icon="⌂"},
+    {name="Filmes",icon="▣"},
+    {name="Séries",icon="▤"},
+    {name="Apps",icon="▦"},
+    {name="Biblioteca",icon="▥"},
+}
+local railButtons = {}
 local renderPage
 
+local railHolder = make("Frame", {
+    Position=UDim2.fromOffset(7,66),
+    Size=UDim2.new(1,-14,0,260),
+    BackgroundTransparency=1
+},rail)
+make("UIListLayout",{Padding=UDim.new(0,9),SortOrder=Enum.SortOrder.LayoutOrder},railHolder)
+
+local main = make("Frame", {
+    Position=UDim2.new(0,64,0,0),
+    Size=UDim2.new(1,-64,1,0),
+    BackgroundColor3=Theme.bg,
+    BorderSizePixel=0
+},body)
+
+local navigation = make("Frame", {
+    Size=UDim2.new(1,0,0,54),
+    BackgroundColor3=Theme.bg,
+    BorderSizePixel=0
+},main)
+
+local navLogoText=text(navigation,"Google TV",15,Theme.text,Enum.Font.GothamBold)
+navLogoText.Position=UDim2.fromOffset(20,0)
+navLogoText.Size=UDim2.fromOffset(94,54)
+
+local tabHolder=make("Frame",{
+    Position=UDim2.fromOffset(115,0),
+    Size=UDim2.new(1,-280,1,0),
+    BackgroundTransparency=1
+},navigation)
+make("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,VerticalAlignment=Enum.VerticalAlignment.Center,Padding=UDim.new(0,5)},tabHolder)
+
+local searchButton=actionButton(navigation,"⌕",34,32,Theme.card,function()
+    renderPage("Pesquisar")
+end)
+searchButton.Position=UDim2.new(1,-104,0,11)
+searchButton.TextSize=19
+
+local settingsButton=actionButton(navigation,"⚙",34,32,Theme.card,function()
+    renderPage("Configurações")
+end)
+settingsButton.Position=UDim2.new(1,-60,0,11)
+settingsButton.TextSize=16
+
+local avatar=make("Frame",{
+    Position=UDim2.new(1,-23,0,15),
+    Size=UDim2.fromOffset(8,8),
+    BackgroundColor3=Theme.blue,
+    BorderSizePixel=0
+},navigation)
+corner(avatar,8)
+
+local pageHolder=make("Frame",{
+    Position=UDim2.fromOffset(0,54),
+    Size=UDim2.new(1,0,1,-54),
+    BackgroundTransparency=1,
+    ClipsDescendants=true
+},main)
+
+local toastLayer=make("Frame",{
+    Size=UDim2.fromScale(1,1),
+    BackgroundTransparency=1,
+    ZIndex=400,
+    Active=false
+},screen)
+
+local function notify(message)
+    local toast=make("Frame",{
+        AnchorPoint=Vector2.new(1,1),
+        Position=UDim2.new(1,-18,1,-18),
+        Size=UDim2.fromOffset(300,48),
+        BackgroundColor3=Theme.card2,
+        BorderSizePixel=0,
+        ZIndex=401
+    },toastLayer)
+    corner(toast,11)
+    stroke(toast,Theme.blue,0.4,1)
+    local label=text(toast,message,11,Theme.text,Enum.Font.GothamMedium)
+    label.Position=UDim2.fromOffset(13,4)
+    label.Size=UDim2.new(1,-26,1,-8)
+    label.ZIndex=402
+    task.delay(2.5,function()
+        if toast and toast.Parent then
+            TweenService:Create(toast,TweenInfo.new(0.18),{BackgroundTransparency=1}):Play()
+            task.wait(0.2)
+            if toast then toast:Destroy() end
+        end
+    end)
+end
+
+local function addAppToRecent(app)
+    table.insert(recent,1,app)
+    for i=#recent,2,-1 do
+        if recent[i].name==app.name then table.remove(recent,i) end
+    end
+    while #recent>8 do table.remove(recent) end
+end
+
 local function makeScroll()
-    local scroller = create("ScrollingFrame", {
-        Size = UDim2.fromScale(1,1),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        ScrollBarImageColor3 = C.blue,
-        CanvasSize = UDim2.new(0,0,0,0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y
-    }, pageHolder)
-    create("UIPadding", {
-        PaddingTop = UDim.new(0,12),
-        PaddingBottom = UDim.new(0,22),
-        PaddingLeft = UDim.new(0,20),
-        PaddingRight = UDim.new(0,20)
-    }, scroller)
+    local scroller=make("ScrollingFrame",{
+        Size=UDim2.fromScale(1,1),
+        BackgroundTransparency=1,
+        BorderSizePixel=0,
+        ScrollBarThickness=3,
+        ScrollBarImageColor3=Theme.blue,
+        CanvasSize=UDim2.new(0,0,0,0),
+        AutomaticCanvasSize=Enum.AutomaticSize.Y
+    },pageHolder)
+    make("UIPadding",{
+        PaddingTop=UDim.new(0,14),
+        PaddingBottom=UDim.new(0,24),
+        PaddingLeft=UDim.new(0,22),
+        PaddingRight=UDim.new(0,22)
+    },scroller)
+    make("UIListLayout",{Padding=UDim.new(0,15),SortOrder=Enum.SortOrder.LayoutOrder},scroller)
     return scroller
 end
 
-local function section(parentObject, text, top)
-    local h = label(parentObject, text, 15, C.text, Enum.Font.GothamBold)
-    h.Position = UDim2.fromOffset(0, top or 0)
-    h.Size = UDim2.new(1,0,0,25)
-    return h
+local function sectionHeading(parent, titleValue, subtitleValue)
+    local wrap=make("Frame",{
+        Size=UDim2.new(1,0,0,38),
+        BackgroundTransparency=1
+    },parent)
+    local h=text(wrap,titleValue,15,Theme.text,Enum.Font.GothamBold)
+    h.Position=UDim2.fromOffset(0,0)
+    h.Size=UDim2.new(1,0,0,22)
+    if subtitleValue then
+        local sub=text(wrap,subtitleValue,9,Theme.muted)
+        sub.Position=UDim2.fromOffset(0,21)
+        sub.Size=UDim2.new(1,0,0,15)
+    end
+    return wrap
 end
 
 local function openApp(app)
-    activeApp = app
-    table.insert(history, 1, app)
-    while #history > 8 do table.remove(history) end
-    currentPage = "Aplicativo"
-    renderPage("Aplicativo")
+    currentApp=app
+    currentTab="App:"..app.name
+    addAppToRecent(app)
+    renderPage(currentTab)
 end
 
-local function appCard(parentObject, app, width, height)
-    local card = create("Frame", {
-        Size = UDim2.fromOffset(width or 145, height or 150),
-        BackgroundColor3 = C.panel,
-        BorderSizePixel = 0
-    }, parentObject)
-    addCorner(card, 14)
-    addStroke(card, Color3.fromRGB(255,255,255), 0.93, 1)
-
-    local iconBox = create("Frame", {
-        Position = UDim2.fromOffset(13,13),
-        Size = UDim2.fromOffset(43,43),
-        BackgroundColor3 = app.color,
-        BorderSizePixel = 0
-    }, card)
-    addCorner(iconBox, 13)
-    local iconText = label(iconBox, app.icon, 19, Color3.new(1,1,1), Enum.Font.GothamBold)
-    iconText.Size = UDim2.fromScale(1,1)
-    iconText.TextXAlignment = Enum.TextXAlignment.Center
-
-    local name = label(card, app.name, 13, C.text, Enum.Font.GothamBold)
-    name.Position = UDim2.fromOffset(13,65)
-    name.Size = UDim2.new(1,-25,0,22)
-    local desc = label(card, app.desc, 9, C.muted)
-    desc.Position = UDim2.fromOffset(13,88)
-    desc.Size = UDim2.new(1,-25,0,30)
-    desc.TextYAlignment = Enum.TextYAlignment.Top
-
-    local launch = button(card, "Abrir aplicativo  ↗", UDim2.new(1,-26,0,28), C.panel2, function()
-        openApp(app)
+local function makePoster(parent, media, width, height, callback)
+    local card=make("TextButton",{
+        AutoButtonColor=false,
+        Text="",
+        Size=UDim2.fromOffset(width or 168,height or 130),
+        BackgroundColor3=media.colors and media.colors[1] or Theme.card,
+        BorderSizePixel=0,
+        ClipsDescendants=true
+    },parent)
+    corner(card,11)
+    if media.colors then gradient(card,media.colors[1],media.colors[2],25) end
+    local art=make("Frame",{
+        AnchorPoint=Vector2.new(1,0.5),
+        Position=UDim2.new(1,12,0.48,0),
+        Size=UDim2.fromOffset(112,112),
+        BackgroundColor3=Color3.new(1,1,1),
+        BackgroundTransparency=0.91,
+        BorderSizePixel=0
+    },card)
+    corner(art,60)
+    local art2=make("Frame",{
+        AnchorPoint=Vector2.new(1,0.5),
+        Position=UDim2.new(1,-15,0.48,0),
+        Size=UDim2.fromOffset(72,72),
+        BackgroundColor3=Color3.new(1,1,1),
+        BackgroundTransparency=0.91,
+        BorderSizePixel=0
+    },card)
+    corner(art2,50)
+    local name=text(card,media.title,12,Color3.new(1,1,1),Enum.Font.GothamBold)
+    name.Position=UDim2.fromOffset(11,8)
+    name.Size=UDim2.new(1,-20,0,36)
+    name.TextYAlignment=Enum.TextYAlignment.Top
+    local sub=text(card,media.subtitle or "Destaque",9,Color3.fromRGB(224,230,241))
+    sub.Position=UDim2.fromOffset(11,height and height-28 or 102)
+    sub.Size=UDim2.new(1,-20,0,17)
+    card.Activated:Connect(function()
+        if callback then callback(media) else
+            currentMedia=media
+            renderPage("Detalhes")
+        end
     end)
-    launch.Position = UDim2.new(0,13,1,-39)
-    launch.TextSize = 10
     return card
 end
 
-local function addGrid(parentObject, appList, columns, cardHeight)
-    local gridWrap = create("Frame", {
-        Size = UDim2.new(1,0,0,0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1
-    }, parentObject)
-    local grid = create("UIGridLayout", {
-        CellSize = UDim2.new(1/columns, -9, 0, cardHeight or 150),
-        CellPadding = UDim2.fromOffset(10,10),
-        SortOrder = Enum.SortOrder.LayoutOrder
-    }, gridWrap)
-    for _, app in ipairs(appList) do
-        appCard(gridWrap, app)
-    end
-    return gridWrap
+local function horizontalMediaRow(parent, items, callback, width)
+    local row=make("ScrollingFrame",{
+        Size=UDim2.new(1,0,0,132),
+        BackgroundTransparency=1,
+        BorderSizePixel=0,
+        ScrollBarThickness=2,
+        ScrollBarImageColor3=Theme.blue,
+        ScrollingDirection=Enum.ScrollingDirection.X,
+        CanvasSize=UDim2.new(0,0,0,0),
+        AutomaticCanvasSize=Enum.AutomaticSize.X
+    },parent)
+    local layout=make("UIListLayout",{
+        FillDirection=Enum.FillDirection.Horizontal,
+        Padding=UDim.new(0,10),
+        SortOrder=Enum.SortOrder.LayoutOrder
+    },row)
+    for _,item in ipairs(items) do makePoster(row,item,width or 168,122,callback) end
+    return row
 end
 
-local function heroCard(parentObject)
-    local hero = create("Frame", {
-        Size = UDim2.new(1,0,0,178),
-        BackgroundColor3 = Color3.fromRGB(42,57,101),
-        BorderSizePixel = 0,
-        ClipsDescendants = true
-    }, parentObject)
-    addCorner(hero, 17)
-    addGradient(hero, Color3.fromRGB(37,89,153), Color3.fromRGB(105,67,161), 20)
+local function makeAppCard(parent, app, width, height)
+    local card=make("TextButton",{
+        AutoButtonColor=false,
+        Text="",
+        Size=UDim2.fromOffset(width or 148,height or 128),
+        BackgroundColor3=Theme.card,
+        BorderSizePixel=0
+    },parent)
+    corner(card,13)
+    stroke(card,Color3.new(1,1,1),0.94,1)
+    local badge=make("Frame",{
+        Position=UDim2.fromOffset(12,12),
+        Size=UDim2.fromOffset(42,42),
+        BackgroundColor3=app.color,
+        BorderSizePixel=0
+    },card)
+    corner(badge,12)
+    local glyph=text(badge,app.icon,19,Color3.new(1,1,1),Enum.Font.GothamBold)
+    glyph.Size=UDim2.fromScale(1,1)
+    glyph.TextXAlignment=Enum.TextXAlignment.Center
+    local nm=text(card,app.name,12,Theme.text,Enum.Font.GothamBold)
+    nm.Position=UDim2.fromOffset(12,61)
+    nm.Size=UDim2.new(1,-24,0,19)
+    local ds=text(card,app.description,9,Theme.muted)
+    ds.Position=UDim2.fromOffset(12,81)
+    ds.Size=UDim2.new(1,-24,0,29)
+    ds.TextYAlignment=Enum.TextYAlignment.Top
+    card.Activated:Connect(function() openApp(app) end)
+    return card
+end
 
-    local orb1 = create("Frame", {
-        AnchorPoint = Vector2.new(0.5,0.5),
-        Position = UDim2.new(1,-85,0.5,0),
-        Size = UDim2.fromOffset(190,190),
-        BackgroundColor3 = Color3.fromRGB(255,255,255),
-        BackgroundTransparency = 0.91,
-        BorderSizePixel = 0
-    }, hero)
-    addCorner(orb1, 100)
-    local orb2 = create("Frame", {
-        AnchorPoint = Vector2.new(0.5,0.5),
-        Position = UDim2.new(1,-85,0.5,0),
-        Size = UDim2.fromOffset(125,125),
-        BackgroundColor3 = Color3.fromRGB(255,255,255),
-        BackgroundTransparency = 0.91,
-        BorderSizePixel = 0
-    }, hero)
-    addCorner(orb2, 100)
+local function appGrid(parent, list)
+    local wrap=make("Frame",{
+        Size=UDim2.new(1,0,0,0),
+        AutomaticSize=Enum.AutomaticSize.Y,
+        BackgroundTransparency=1
+    },parent)
+    make("UIGridLayout",{
+        CellSize=UDim2.new(0,148,0,128),
+        CellPadding=UDim2.fromOffset(10,10),
+        SortOrder=Enum.SortOrder.LayoutOrder
+    },wrap)
+    for _,app in ipairs(list) do makeAppCard(wrap,app) end
+    return wrap
+end
 
-    local kicker = label(hero, "GOOGLE TV EXPERIENCE", 9, Color3.fromRGB(206,223,255), Enum.Font.GothamBold)
-    kicker.Position = UDim2.fromOffset(22,20)
-    kicker.Size = UDim2.new(0.7,0,0,18)
+local function makeHero(parent)
+    local hero=make("Frame",{
+        Size=UDim2.new(1,0,0,205),
+        BackgroundColor3=Color3.fromRGB(30,46,76),
+        BorderSizePixel=0,
+        ClipsDescendants=true
+    },parent)
+    corner(hero,15)
+    gradient(hero,Color3.fromRGB(35,83,133),Color3.fromRGB(48,37,88),15)
 
-    local headline = label(hero, "Tudo começa aqui.", 24, C.text, Enum.Font.GothamBold)
-    headline.Position = UDim2.fromOffset(21,43)
-    headline.Size = UDim2.new(0.72,0,0,37)
+    local glow1=make("Frame",{
+        AnchorPoint=Vector2.new(0.5,0.5),
+        Position=UDim2.new(1,-120,0.5,0),
+        Size=UDim2.fromOffset(245,245),
+        BackgroundColor3=Color3.fromRGB(255,255,255),
+        BackgroundTransparency=0.92,
+        BorderSizePixel=0
+    },hero)
+    corner(glow1,140)
+    local glow2=make("Frame",{
+        AnchorPoint=Vector2.new(0.5,0.5),
+        Position=UDim2.new(1,-120,0.5,0),
+        Size=UDim2.fromOffset(165,165),
+        BackgroundColor3=Color3.fromRGB(255,255,255),
+        BackgroundTransparency=0.91,
+        BorderSizePixel=0
+    },hero)
+    corner(glow2,100)
 
-    local sub = label(hero, "Explore seus aplicativos e descubra o que assistir.", 11, Color3.fromRGB(226,233,255))
-    sub.Position = UDim2.fromOffset(22,82)
-    sub.Size = UDim2.new(0.72,0,0,28)
-
-    local explore = button(hero, "Explorar aplicativos  →", UDim2.fromOffset(164,33), Color3.fromRGB(35,49,80), function()
-        currentPage = "Aplicativos"
-        renderPage("Aplicativos")
+    local kicker=text(hero,"GOOGLE TV",9,Color3.fromRGB(205,222,255),Enum.Font.GothamBold)
+    kicker.Position=UDim2.fromOffset(23,20)
+    kicker.Size=UDim2.new(0.7,0,0,17)
+    local headline=text(hero,"Entretenimento em um só lugar.",23,Theme.text,Enum.Font.GothamBold)
+    headline.Position=UDim2.fromOffset(22,45)
+    headline.Size=UDim2.new(0.72,0,0,38)
+    local desc=text(hero,"Descubra seus aplicativos e organize sua experiência.",11,Color3.fromRGB(223,231,248))
+    desc.Position=UDim2.fromOffset(23,86)
+    desc.Size=UDim2.new(0.7,0,0,28)
+    local explore=actionButton(hero,"Explorar aplicativos",150,34,Color3.fromRGB(41,57,88),function()
+        renderPage("Apps")
     end)
-    explore.Position = UDim2.fromOffset(22,128)
+    explore.Position=UDim2.fromOffset(22,137)
     return hero
 end
 
-renderPage = function(page)
-    for _, child in ipairs(pageHolder:GetChildren()) do
-        child:Destroy()
-    end
-    currentPage = page
-    pageTitle.Text = page
-    local subtitles = {
-        ["Início"]="Seu entretenimento em um só lugar",
-        ["Aplicativos"]="Seus serviços favoritos, reunidos aqui",
-        ["Pesquisar"]="Encontre algo para assistir ou explorar",
-        ["Biblioteca"]="Aplicativos abertos recentemente",
-        ["Configurações"]="Personalize sua experiência",
-        ["Sobre"]="Informações desta versão",
-        ["Aplicativo"]="Detalhes do aplicativo"
-    }
-    pageSubtitle.Text = subtitles[page] or "Google TV OS"
+local function addVideoPlayer(parent)
+    local panel=make("Frame",{
+        Size=UDim2.new(1,0,0,390),
+        BackgroundColor3=Theme.card,
+        BorderSizePixel=0
+    },parent)
+    corner(panel,14)
+    local heading=text(panel,"PLAYER DE VÍDEO DO ROBLOX",11,Theme.text,Enum.Font.GothamBold)
+    heading.Position=UDim2.fromOffset(15,10)
+    heading.Size=UDim2.new(1,-30,0,22)
 
-    local scroll = makeScroll()
+    local video=make("VideoFrame",{
+        Position=UDim2.fromOffset(15,40),
+        Size=UDim2.new(1,-30,0,230),
+        BackgroundColor3=Color3.fromRGB(0,0,0),
+        BorderSizePixel=0,
+        Volume=0.5,
+        Looped=false
+    },panel)
+    corner(video,9)
 
-    if page == "Início" then
-        heroCard(scroll)
-        local gap = create("Frame", {Size=UDim2.new(1,0,0,12), BackgroundTransparency=1}, scroll)
-        section(scroll, "Seus aplicativos", 0)
-        local appSlice = {apps[1],apps[2],apps[3],apps[4],apps[5],apps[6]}
-        local grid = addGrid(scroll, appSlice, 3, 150)
-        grid.LayoutOrder = 3
-        local hint = label(scroll, "Dica: os aplicativos abrem no navegador externo quando o executor oferece suporte.", 10, C.muted)
-        hint.Size = UDim2.new(1,0,0,35)
-        hint.LayoutOrder = 4
-        create("UIListLayout", {Padding=UDim.new(0,12), SortOrder=Enum.SortOrder.LayoutOrder}, scroll)
-        hero.LayoutOrder = 1
-        gap.LayoutOrder = 2
-    elseif page == "Aplicativos" then
-        section(scroll, "Todos os aplicativos", 0)
-        local grid = addGrid(scroll, apps, 3, 150)
-        grid.Position = UDim2.fromOffset(0,34)
-        grid.Size = UDim2.new(1,0,0,0)
-        grid.AutomaticSize = Enum.AutomaticSize.Y
-    elseif page == "Pesquisar" then
-        local panel = create("Frame", {
-            Size = UDim2.new(1,0,0,160),
-            BackgroundColor3 = C.panel,
-            BorderSizePixel = 0
-        }, scroll)
-        addCorner(panel, 15)
-        local h = label(panel, "Pesquisar na web", 18, C.text, Enum.Font.GothamBold)
-        h.Position = UDim2.fromOffset(18,16)
-        h.Size = UDim2.new(1,-36,0,30)
-        local box = create("TextBox", {
-            PlaceholderText = "Digite sua pesquisa...",
-            Text = "",
-            ClearTextOnFocus = false,
-            TextSize = 13,
-            Font = Enum.Font.Gotham,
-            TextColor3 = C.text,
-            PlaceholderColor3 = C.muted,
-            BackgroundColor3 = C.bg,
-            BorderSizePixel = 0,
-            Position = UDim2.fromOffset(18,57),
-            Size = UDim2.new(1,-36,0,38)
-        }, panel)
-        addCorner(box, 10)
-        local go = button(panel, "Pesquisar no Google  ↗", UDim2.fromOffset(175,32), C.blue, function()
-            if box.Text:gsub("%s","") == "" then
-                notify("Digite algo para pesquisar.")
-            else
-                openExternal("https://www.google.com/search?q=" .. box.Text:gsub(" ","+"))
-            end
+    local idBox=make("TextBox",{
+        Position=UDim2.fromOffset(15,283),
+        Size=UDim2.new(1,-155,0,34),
+        BackgroundColor3=Theme.bg,
+        BorderSizePixel=0,
+        Text="",
+        PlaceholderText="ID de um asset de vídeo do Roblox",
+        PlaceholderColor3=Theme.muted,
+        TextColor3=Theme.text,
+        TextSize=11,
+        Font=Enum.Font.Gotham,
+        ClearTextOnFocus=false
+    },panel)
+    corner(idBox,8)
+
+    local play=actionButton(panel,"Carregar e reproduzir",130,34,Theme.blue,function()
+        local id=idBox.Text:match("%d+")
+        if not id then
+            notify("Informe um ID numérico de vídeo do Roblox.")
+            return
+        end
+        pcall(function() video:Stop() end)
+        local ok=pcall(function()
+            video.Video="rbxassetid://"..id
+            video:Play()
         end)
-        go.Position = UDim2.fromOffset(18,108)
-        local info = label(scroll, "A pesquisa será aberta fora do Roblox. O conteúdo de sites externos não é incorporado nesta janela.", 10, C.muted)
-        info.Position = UDim2.fromOffset(0,174)
-        info.Size = UDim2.new(1,0,0,42)
-    elseif page == "Biblioteca" then
-        section(scroll, "Abertos recentemente", 0)
-        if #history == 0 then
-            local empty = label(scroll, "Você ainda não abriu nenhum aplicativo.", 12, C.muted)
-            empty.Position = UDim2.fromOffset(0,42)
-            empty.Size = UDim2.new(1,0,0,40)
+        if ok then
+            activePlayer=video
+            notify("Solicitação de reprodução enviada ao Roblox.")
         else
-            local list = create("Frame", {
-                Position = UDim2.fromOffset(0,36),
-                Size = UDim2.new(1,0,0,#history*62),
-                BackgroundTransparency = 1
-            }, scroll)
-            create("UIListLayout", {Padding=UDim.new(0,7)}, list)
-            for _, app in ipairs(history) do
-                local row = create("Frame", {
-                    Size = UDim2.new(1,0,0,55),
-                    BackgroundColor3 = C.panel,
-                    BorderSizePixel = 0
-                }, list)
-                addCorner(row, 11)
-                local ic = create("Frame", {Position=UDim2.fromOffset(9,8),Size=UDim2.fromOffset(38,38),BackgroundColor3=app.color,BorderSizePixel=0},row)
-                addCorner(ic,10)
-                local il = label(ic,app.icon,16,Color3.new(1,1,1),Enum.Font.GothamBold)
-                il.Size=UDim2.fromScale(1,1)
-                il.TextXAlignment=Enum.TextXAlignment.Center
-                local nm = label(row,app.name,12,C.text,Enum.Font.GothamBold)
-                nm.Position=UDim2.fromOffset(57,0)
-                nm.Size=UDim2.new(1,-170,1,0)
-                local reopen = button(row,"Abrir",UDim2.fromOffset(75,30),C.panel2,function() openApp(app) end)
-                reopen.Position=UDim2.new(1,-86,0.5,-15)
-            end
+            notify("Não foi possível carregar esse asset de vídeo.")
         end
-    elseif page == "Configurações" then
-        section(scroll, "Preferências", 0)
-        local appearance = create("Frame", {Position=UDim2.fromOffset(0,36),Size=UDim2.new(1,0,0,90),BackgroundColor3=C.panel,BorderSizePixel=0},scroll)
-        addCorner(appearance,13)
-        local ah = label(appearance,"Cor de destaque",13,C.text,Enum.Font.GothamBold)
-        ah.Position=UDim2.fromOffset(15,10)
-        ah.Size=UDim2.new(1,-30,0,23)
-        local choices = {
-            {name="Azul",color=C.blue},
-            {name="Roxo",color=C.purple},
-            {name="Verde",color=C.green},
-            {name="Ciano",color=C.cyan}
-        }
-        for i,choice in ipairs(choices) do
-            local dot = button(appearance,choice.name,UDim2.fromOffset(72,30),choice.color,function()
-                accent = choice.color
-                notify("Destaque alterado para "..choice.name..".")
-            end)
-            dot.Position=UDim2.fromOffset(15+(i-1)*82,45)
-            dot.TextSize=10
-        end
-        local note = create("Frame", {Position=UDim2.fromOffset(0,140),Size=UDim2.new(1,0,0,100),BackgroundColor3=C.panel,BorderSizePixel=0},scroll)
-        addCorner(note,13)
-        local nh = label(note,"Controles da janela",13,C.text,Enum.Font.GothamBold)
-        nh.Position=UDim2.fromOffset(15,10)
-        nh.Size=UDim2.new(1,-30,0,22)
-        local nt = label(note,"Use □ para maximizar e ❐ para restaurar. O botão — minimiza para um atalho flutuante; × fecha o sistema.",10,C.muted)
-        nt.Position=UDim2.fromOffset(15,36)
-        nt.Size=UDim2.new(1,-30,0,48)
-        nt.TextYAlignment=Enum.TextYAlignment.Top
-    elseif page == "Sobre" then
-        local about = create("Frame", {Size=UDim2.new(1,0,0,230),BackgroundColor3=C.panel,BorderSizePixel=0},scroll)
-        addCorner(about,16)
-        addStroke(about,C.blue,0.55,1)
-        local mark = create("Frame", {Position=UDim2.fromOffset(18,18),Size=UDim2.fromOffset(55,55),BackgroundColor3=C.blue,BorderSizePixel=0},about)
-        addCorner(mark,16)
-        addGradient(mark,C.blue,C.green,35)
-        local mg=label(mark,"G",30,Color3.new(1,1,1),Enum.Font.GothamBold)
-        mg.Size=UDim2.fromScale(1,1)
-        mg.TextXAlignment=Enum.TextXAlignment.Center
-        local name = label(about,TITLE,15,C.text,Enum.Font.GothamBold)
-        name.Position=UDim2.fromOffset(86,18)
-        name.Size=UDim2.new(1,-104,0,28)
-        local ver = label(about,"Versão "..VERSION,10,C.muted)
-        ver.Position=UDim2.fromOffset(87,46)
-        ver.Size=UDim2.new(1,-105,0,20)
-        local aboutText = label(about,"Uma interface inspirada em sistemas de TV, criada para funcionar como uma central de aplicativos dentro do Roblox.",11,C.muted)
-        aboutText.Position=UDim2.fromOffset(18,91)
-        aboutText.Size=UDim2.new(1,-36,0,48)
-        aboutText.TextYAlignment=Enum.TextYAlignment.Top
-        local limitation = label(about,"Observação: serviços externos abrem no navegador do dispositivo. O Roblox não executa aplicativos Android/Google TV nativos nem incorpora todos os seus conteúdos nesta interface.",10,C.muted)
-        limitation.Position=UDim2.fromOffset(18,148)
-        limitation.Size=UDim2.new(1,-36,0,65)
-        limitation.TextYAlignment=Enum.TextYAlignment.Top
-    elseif page == "Aplicativo" and activeApp then
-        local panel = create("Frame", {
-            Size = UDim2.new(1,0,0,245),
-            BackgroundColor3 = C.panel,
-            BorderSizePixel = 0
-        }, scroll)
-        addCorner(panel,16)
-        addStroke(panel,activeApp.color,0.55,1)
-        local iconBox=create("Frame",{Position=UDim2.fromOffset(20,20),Size=UDim2.fromOffset(66,66),BackgroundColor3=activeApp.color,BorderSizePixel=0},panel)
-        addCorner(iconBox,17)
-        local iconText=label(iconBox,activeApp.icon,27,Color3.new(1,1,1),Enum.Font.GothamBold)
-        iconText.Size=UDim2.fromScale(1,1)
-        iconText.TextXAlignment=Enum.TextXAlignment.Center
-        local appName=label(panel,activeApp.name,20,C.text,Enum.Font.GothamBold)
-        appName.Position=UDim2.fromOffset(102,20)
-        appName.Size=UDim2.new(1,-122,0,32)
-        local appDesc=label(panel,activeApp.desc,11,C.muted)
-        appDesc.Position=UDim2.fromOffset(103,53)
-        appDesc.Size=UDim2.new(1,-125,0,38)
-        local launch=button(panel,"Abrir "..activeApp.name.."  ↗",UDim2.fromOffset(180,38),C.blue,function()
-            openExternal(activeApp.url)
-        end)
-        launch.Position=UDim2.fromOffset(20,112)
-        local copy=button(panel,"Copiar link",UDim2.fromOffset(130,38),C.panel2,function()
-            local done=false
-            pcall(function()
-                if type(ENV.setclipboard)=="function" then ENV.setclipboard(activeApp.url) done=true end
-            end)
-            notify(done and "Link copiado." or activeApp.url)
-        end)
-        copy.Position=UDim2.fromOffset(210,112)
-        local disclaimer=label(panel,"Este botão abre a versão web oficial do serviço quando o executor permite. Login, assinatura e disponibilidade dependem do próprio serviço.",10,C.muted)
-        disclaimer.Position=UDim2.fromOffset(20,166)
-        disclaimer.Size=UDim2.new(1,-40,0,56)
-        disclaimer.TextYAlignment=Enum.TextYAlignment.Top
-        local back=button(scroll,"← Voltar aos aplicativos",UDim2.fromOffset(180,34),C.panel2,function()
-            renderPage("Aplicativos")
-        end)
-        back.Position=UDim2.fromOffset(0,260)
-    end
-end
-
-local navItems = {
-    {name="Início",icon="⌂"},
-    {name="Aplicativos",icon="▦"},
-    {name="Pesquisar",icon="⌕"},
-    {name="Biblioteca",icon="▤"},
-    {name="Configurações",icon="⚙"},
-    {name="Sobre",icon="ⓘ"}
-}
-
-for index, item in ipairs(navItems) do
-    local nav = create("TextButton", {
-        Name = "Nav_"..item.name,
-        Size = UDim2.new(1,0,0,39),
-        BackgroundColor3 = item.name == "Início" and C.panel2 or Color3.fromRGB(16,21,33),
-        BorderSizePixel = 0,
-        Text = "",
-        AutoButtonColor = false,
-        LayoutOrder = index
-    }, navHolder)
-    addCorner(nav,10)
-    local icon = label(nav,item.icon,17,item.name=="Início" and C.blue or C.muted,Enum.Font.GothamBold)
-    icon.Position=UDim2.fromOffset(10,0)
-    icon.Size=UDim2.fromOffset(25,39)
-    icon.TextXAlignment=Enum.TextXAlignment.Center
-    local textLabel = label(nav,item.name,11,item.name=="Início" and C.text or C.muted,Enum.Font.GothamSemibold)
-    textLabel.Position=UDim2.fromOffset(43,0)
-    textLabel.Size=UDim2.new(1,-50,1,0)
-    navButtons[item.name]={button=nav,icon=icon,text=textLabel}
-    nav.Activated:Connect(function()
-        for navName, entry in pairs(navButtons) do
-            local selected = navName == item.name
-            entry.button.BackgroundColor3 = selected and C.panel2 or Color3.fromRGB(16,21,33)
-            entry.icon.TextColor3 = selected and C.blue or C.muted
-            entry.text.TextColor3 = selected and C.text or C.muted
-        end
-        renderPage(item.name)
     end)
+    play.Position=UDim2.new(1,-145,0,283)
+
+    local note=text(panel,"Este player aceita somente assets de vídeo compatíveis e autorizados no Roblox. Ele não reproduz URLs, vídeos do YouTube ou catálogos de streaming.",9,Theme.muted)
+    note.Position=UDim2.fromOffset(15,326)
+    note.Size=UDim2.new(1,-30,0,49)
+    note.TextYAlignment=Enum.TextYAlignment.Top
+    return panel
 end
 
--- Drag the window from its title bar. Dragging is disabled while maximized.
-local dragging = false
-local dragStart
-local startPosition
-topbar.InputBegan:Connect(function(input)
-    if maximized then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPosition = window.Position
+local function clearPage()
+    for _,obj in ipairs(pageHolder:GetChildren()) do obj:Destroy() end
+end
+
+local function setSelectedNav(tab)
+    for name,buttonObj in pairs(railButtons) do
+        local selected=name==tab
+        buttonObj.BackgroundColor3=selected and Theme.card2 or Theme.rail
+        buttonObj.TextColor3=selected and Theme.blue or Theme.muted
+    end
+    for _,child in ipairs(tabHolder:GetChildren()) do
+        if child:IsA("TextButton") then
+            local selected=child.Name=="Tab_"..tab
+            child.TextColor3=selected and Theme.text or Theme.muted
+            child.BackgroundColor3=selected and Theme.card or Theme.bg
+        end
+    end
+end
+
+renderPage=function(page)
+    clearPage()
+    currentTab=page
+    setSelectedNav(page)
+
+    local scroll=makeScroll()
+
+    if page=="Para você" then
+        makeHero(scroll)
+        sectionHeading(scroll,"Continuar assistindo","Retome de onde parou")
+        horizontalMediaRow(scroll,{featured[1],featured[2],featured[3],featured[4]})
+        sectionHeading(scroll,"Seus aplicativos","Acesse rapidamente seus serviços")
+        horizontalMediaRow(scroll,apps,function(item) openApp(item) end,apps[1] and 155)
+        sectionHeading(scroll,"Descobrir","Sugestões para explorar")
+        horizontalMediaRow(scroll,{featured[5],featured[6],featured[2]})
+    elseif page=="Filmes" then
+        sectionHeading(scroll,"Filmes","Coleção visual demonstrativa")
+        horizontalMediaRow(scroll,{featured[1],featured[5],featured[6],featured[2],featured[3]},nil,185)
+        sectionHeading(scroll,"Mais para explorar")
+        horizontalMediaRow(scroll,{featured[4],featured[2],featured[1]},nil,185)
+    elseif page=="Séries" then
+        sectionHeading(scroll,"Séries","Coleção visual demonstrativa")
+        horizontalMediaRow(scroll,{featured[3],featured[4],featured[2],featured[6]},nil,185)
+        sectionHeading(scroll,"Em destaque")
+        horizontalMediaRow(scroll,{featured[1],featured[5],featured[3]},nil,185)
+    elseif page=="Apps" then
+        sectionHeading(scroll,"Seus aplicativos","Abra uma interface local dentro do Roblox")
+        appGrid(scroll,apps)
+    elseif page=="Biblioteca" then
+        sectionHeading(scroll,"Sua biblioteca","Aplicativos acessados recentemente e favoritos")
+        if #recent>0 then
+            horizontalMediaRow(scroll,recent,function(item) openApp(item) end,155)
+        else
+            local empty=text(scroll,"Seus aplicativos recentes aparecerão aqui.",11,Theme.muted)
+            empty.Size=UDim2.new(1,0,0,34)
+        end
+        sectionHeading(scroll,"Favoritos")
+        local favList={}
+        for _,app in ipairs(apps) do if favorites[app.name] then table.insert(favList,app) end end
+        if #favList>0 then appGrid(scroll,favList) else
+            local empty=text(scroll,"Use a estrela na página de um aplicativo para adicioná-lo aos favoritos.",10,Theme.muted)
+            empty.Size=UDim2.new(1,0,0,30)
+        end
+    elseif page=="Pesquisar" then
+        sectionHeading(scroll,"Pesquisar","Busca local por aplicativos e coleções")
+        local searchPanel=make("Frame",{
+            Size=UDim2.new(1,0,0,48),
+            BackgroundColor3=Theme.card,
+            BorderSizePixel=0
+        },scroll)
+        corner(searchPanel,10)
+        local searchBox=make("TextBox",{
+            Position=UDim2.fromOffset(13,5),
+            Size=UDim2.new(1,-26,1,-10),
+            BackgroundTransparency=1,
+            BorderSizePixel=0,
+            Text="",
+            PlaceholderText="Pesquisar aplicativos...",
+            PlaceholderColor3=Theme.muted,
+            TextColor3=Theme.text,
+            TextSize=12,
+            Font=Enum.Font.Gotham,
+            ClearTextOnFocus=false
+        },searchPanel)
+        local results=make("Frame",{
+            Size=UDim2.new(1,0,0,0),
+            AutomaticSize=Enum.AutomaticSize.Y,
+            BackgroundTransparency=1
+        },scroll)
+        local grid=make("UIGridLayout",{
+            CellSize=UDim2.new(0,148,0,128),
+            CellPadding=UDim2.fromOffset(10,10)
+        },results)
+        local function applySearch()
+            for _,child in ipairs(results:GetChildren()) do
+                if child:IsA("TextButton") then child:Destroy() end
+            end
+            local q=string.lower(searchBox.Text or "")
+            for _,app in ipairs(apps) do
+                if q=="" or string.find(string.lower(app.name),q,1,true) or string.find(string.lower(app.description),q,1,true) then
+                    makeAppCard(results,app)
+                end
+            end
+        end
+        searchBox:GetPropertyChangedSignal("Text"):Connect(applySearch)
+        applySearch()
+    elseif page=="Configurações" then
+        sectionHeading(scroll,"Configurações","Preferências locais do Google TV OS")
+        local card=make("Frame",{Size=UDim2.new(1,0,0,115),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+        corner(card,12)
+        local heading=text(card,"Aparência",13,Theme.text,Enum.Font.GothamBold)
+        heading.Position=UDim2.fromOffset(14,10)
+        heading.Size=UDim2.new(1,-28,0,24)
+        local choices={{"Azul",Theme.blue},{"Verde",Theme.green},{"Roxo",Theme.purple},{"Ciano",Theme.cyan}}
+        for i,entry in ipairs(choices) do
+            local b=actionButton(card,entry[1],76,31,entry[2],function()
+                notify("Cor de destaque selecionada: "..entry[1])
+            end)
+            b.Position=UDim2.fromOffset(14+(i-1)*86,58)
+        end
+        local info=make("Frame",{Size=UDim2.new(1,0,0,106),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+        corner(info,12)
+        local ih=text(info,"Sobre os aplicativos",12,Theme.text,Enum.Font.GothamBold)
+        ih.Position=UDim2.fromOffset(14,10)
+        ih.Size=UDim2.new(1,-28,0,22)
+        local it=text(info,"As telas dos serviços são interfaces locais demonstrativas. O Roblox não executa apps Android nem incorpora os serviços oficiais de streaming nesta janela.",10,Theme.muted)
+        it.Position=UDim2.fromOffset(14,36)
+        it.Size=UDim2.new(1,-28,0,58)
+        it.TextYAlignment=Enum.TextYAlignment.Top
+    elseif page=="Media Player" then
+        sectionHeading(scroll,"Media Player","Reprodução dentro do cliente Roblox")
+        addVideoPlayer(scroll)
+    elseif page=="Detalhes" and currentMedia then
+        sectionHeading(scroll,currentMedia.title,currentMedia.subtitle)
+        local panel=make("Frame",{Size=UDim2.new(1,0,0,165),BackgroundColor3=currentMedia.colors and currentMedia.colors[1] or Theme.card,BorderSizePixel=0},scroll)
+        corner(panel,14)
+        if currentMedia.colors then gradient(panel,currentMedia.colors[1],currentMedia.colors[2],20) end
+        local title=text(panel,currentMedia.title,23,Color3.new(1,1,1),Enum.Font.GothamBold)
+        title.Position=UDim2.fromOffset(20,30)
+        title.Size=UDim2.new(1,-40,0,38)
+        local sub=text(panel,currentMedia.subtitle or "Destaque",11,Color3.fromRGB(235,238,245))
+        sub.Position=UDim2.fromOffset(21,72)
+        sub.Size=UDim2.new(1,-42,0,22)
+        local msg=text(scroll,"Este cartão é uma demonstração visual da interface. Para reproduzir um vídeo, abra Media Player e informe um asset de vídeo autorizado do Roblox.",10,Theme.muted)
+        msg.Size=UDim2.new(1,0,0,44)
+    elseif string.sub(page,1,3)=="App" and currentApp then
+        local app=currentApp
+        local head=make("Frame",{Size=UDim2.new(1,0,0,116),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+        corner(head,13)
+        local icon=make("Frame",{Position=UDim2.fromOffset(16,17),Size=UDim2.fromOffset(64,64),BackgroundColor3=app.color,BorderSizePixel=0},head)
+        corner(icon,16)
+        local glyph=text(icon,app.icon,27,Color3.new(1,1,1),Enum.Font.GothamBold)
+        glyph.Size=UDim2.fromScale(1,1)
+        glyph.TextXAlignment=Enum.TextXAlignment.Center
+        local name=text(head,app.name,20,Theme.text,Enum.Font.GothamBold)
+        name.Position=UDim2.fromOffset(94,17)
+        name.Size=UDim2.new(1,-210,0,30)
+        local desc=text(head,app.description.."  •  Interface no cliente",10,Theme.muted)
+        desc.Position=UDim2.fromOffset(95,48)
+        desc.Size=UDim2.new(1,-210,0,22)
+        local fav=actionButton(head,favorites[app.name] and "★ Favorito" or "☆ Favoritar",100,31,Theme.card2,function()
+            favorites[app.name]=not favorites[app.name]
+            renderPage("App:"..app.name)
+        end)
+        fav.Position=UDim2.new(1,-115,0,20)
+        local openPlayer=actionButton(head,"Abrir player",110,31,Theme.blue,function()
+            renderPage("Media Player")
+        end)
+        openPlayer.Position=UDim2.new(1,-125,0,65)
+
+        sectionHeading(scroll,"Explorar "..app.name,"Navegação interna demonstrativa")
+        local innerTabs=make("Frame",{Size=UDim2.new(1,0,0,38),BackgroundTransparency=1},scroll)
+        local tabNames=app.name=="YouTube" and {"Início","Shorts","Inscrições","Biblioteca"}
+            or app.name=="Spotify" and {"Início","Buscar","Sua biblioteca"}
+            or {"Destaques","Categorias","Minha lista"}
+        for i,tabName in ipairs(tabNames) do
+            local b=actionButton(innerTabs,tabName,math.max(78,#tabName*7),31,Theme.card2,function()
+                notify(tabName.." • "..app.name)
+            end)
+            b.Position=UDim2.fromOffset((i-1)*math.max(88,#tabName*7+10),2)
+        end
+        sectionHeading(scroll,"Destaques","Exemplos locais; não são o catálogo oficial do serviço")
+        horizontalMediaRow(scroll,featured,function(item)
+            currentMedia=item
+            renderPage("Detalhes")
+        end,174)
+        local disclaimer=make("Frame",{Size=UDim2.new(1,0,0,67),BackgroundColor3=Theme.card,BorderSizePixel=0},scroll)
+        corner(disclaimer,10)
+        local dt=text(disclaimer,"Esta tela permanece dentro do Roblox. O serviço oficial, login, catálogo e streaming externo não são carregados por esta interface.",9,Theme.muted)
+        dt.Position=UDim2.fromOffset(13,8)
+        dt.Size=UDim2.new(1,-26,1,-16)
+        dt.TextYAlignment=Enum.TextYAlignment.Center
+    end
+end
+
+for _,item in ipairs(railItems) do
+    local b=make("TextButton",{
+        Size=UDim2.new(1,0,0,42),
+        BackgroundColor3=item.name=="Para você" and Theme.card2 or Theme.rail,
+        BorderSizePixel=0,
+        Text=item.icon,
+        TextColor3=item.name=="Para você" and Theme.blue or Theme.muted,
+        TextSize=18,
+        Font=Enum.Font.GothamBold,
+        AutoButtonColor=false
+    },railHolder)
+    corner(b,11)
+    b.Name="Rail_"..item.name
+    railButtons[item.name]=b
+    b.Activated:Connect(function() renderPage(item.name) end)
+end
+
+local topTabs={"Para você","Filmes","Séries","Apps","Biblioteca"}
+for _,tab in ipairs(topTabs) do
+    local b=make("TextButton",{
+        Name="Tab_"..tab,
+        Size=UDim2.fromOffset(tab=="Para você" and 85 or 67,34),
+        BackgroundColor3=tab=="Para você" and Theme.card or Theme.bg,
+        BorderSizePixel=0,
+        Text=tab,
+        TextColor3=tab=="Para você" and Theme.text or Theme.muted,
+        TextSize=11,
+        Font=Enum.Font.GothamSemibold,
+        AutoButtonColor=false
+    },tabHolder)
+    corner(b,9)
+    b.Activated:Connect(function() renderPage(tab) end)
+end
+
+-- Drag the window by its title area. Maximized windows stay fixed.
+local dragging=false
+local dragStart=nil
+local dragOrigin=nil
+titleBar.InputBegan:Connect(function(input)
+    if windowMaximized then return end
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        dragging=true
+        dragStart=input.Position
+        dragOrigin=window.Position
         input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-            end
+            if input.UserInputState==Enum.UserInputState.End then dragging=false end
         end)
     end
 end)
-
 UserInputService.InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - dragStart
-        window.Position = UDim2.new(
-            startPosition.X.Scale, startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-        )
+    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+        local delta=input.Position-dragStart
+        window.Position=UDim2.new(dragOrigin.X.Scale,dragOrigin.X.Offset+delta.X,dragOrigin.Y.Scale,dragOrigin.Y.Offset+delta.Y)
     end
 end)
 
--- Make the floating restore shortcut draggable as well.
-screen.DescendantAdded:Connect(function(object)
-    if object.Name == "RestoreBubble" and object:IsA("TextButton") then
-        local move = false
-        local beginAt, beginPos
-        object.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                move = true
-                beginAt = input.Position
-                beginPos = object.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then move = false end
-                end)
-            end
-        end)
-        UserInputService.InputChanged:Connect(function(input)
-            if move and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local delta = input.Position - beginAt
-                object.Position = UDim2.new(beginPos.X.Scale,beginPos.X.Offset+delta.X,beginPos.Y.Scale,beginPos.Y.Offset+delta.Y)
-            end
-        end)
-    end
-end)
-
-renderPage("Início")
-notify("Google TV OS carregado. Bem-vindo!")
-print("[Google TV OS] " .. TITLE .. " v" .. VERSION .. " loaded.")
+renderPage("Para você")
+notify("Google TV OS v"..VERSION.." iniciado.")
+print("[Google TV OS] "..TITLE.." v"..VERSION.." loaded.")
